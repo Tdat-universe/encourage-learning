@@ -191,7 +191,7 @@ function onIntersect(entries) {
   for (const e of entries) {
     const i = +e.target.dataset.i;
     if (e.isIntersecting) { S.visible.add(i); renderPage(i); }
-    else { S.visible.delete(i); releasePage(i); }
+    else { S.visible.delete(i); if (!inKeep(i)) releasePage(i); } // giữ trang kề bên khi lật trang
   }
 }
 
@@ -213,8 +213,8 @@ async function renderPage(i) {
   st.scale = pageScale(i); // cỡ thật có thể khác ước tính
   const vp = page.getViewport({ scale: st.scale });
 
-  // Độ nét: tối đa 2x, và giảm nếu canvas quá lớn
-  let out = Math.min(window.devicePixelRatio || 1, 2);
+  // Độ nét theo màn hình (iPhone 11 Pro Max là 3x), giảm nếu canvas quá lớn
+  let out = Math.min(window.devicePixelRatio || 1, 3);
   const area = vp.width * vp.height;
   if (area * out * out > MAX_CANVAS_PX) out = Math.sqrt(MAX_CANVAS_PX / area);
 
@@ -266,20 +266,33 @@ function freeCanvas(c) { c.width = 0; c.height = 0; }
 export function goTo(n) {
   if (!S.pdf) return;
   n = Math.min(Math.max(1, Math.round(n) || 1), S.pdf.numPages);
+  const changed = n !== S.current;
   if (S.layout === 'paged') {
     S.pageEls[S.current - 1]?.classList.remove('active');
     S.pageEls[n - 1].classList.add('active');
     els.scroller.scrollTop = 0;
     els.scroller.scrollLeft = 0;
+    S.current = n;
+    prerenderNeighbors();
   } else {
     S.pageEls.forEach((el) => el.classList.remove('active'));
     els.scroller.scrollTop = S.pageEls[n - 1].offsetTop - bars().top - GAP;
   }
-  setCurrent(n);
+  setCurrent(n, changed);
 }
 
-function setCurrent(n) {
-  const changed = n !== S.current;
+// Chế độ lật trang: vẽ sẵn trang trước/sau (đang ẩn) để lật không bị trắng,
+// các trang khác thì giải phóng
+function inKeep(i) {
+  return S.layout === 'paged' && Math.abs(i - (S.current - 1)) <= 1;
+}
+function prerenderNeighbors() {
+  const c = S.current - 1;
+  for (const i of [c + 1, c - 1]) if (i >= 0 && i < S.pageEls.length) renderPage(i);
+  for (const i of [...S.rendered.keys()]) if (!inKeep(i) && !S.visible.has(i)) releasePage(i);
+}
+
+function setCurrent(n, changed = n !== S.current) {
   S.current = n;
   els.slider.value = n;
   if (document.activeElement !== els.pageInput) els.pageInput.value = n;
@@ -308,8 +321,72 @@ function onScroll() {
   });
 }
 
-const next = () => goTo(S.current + 1);
-const prev = () => goTo(S.current - 1);
+const next = () => turnPage(1);
+const prev = () => turnPage(-1);
+
+// ---------- Hiệu ứng lật sách ----------
+// Bật/tắt lưu chung cho mọi sách. Chưa chọn bao giờ thì mặc định bật,
+// trừ khi máy bật "Giảm chuyển động". Người dùng tự chọn thì luôn theo lựa chọn đó.
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let flipFx = (() => {
+  let v = null;
+  try { v = localStorage.getItem('flipFx'); } catch { /* bỏ qua */ }
+  return v ? v === 'on' : !reduceMotion.matches;
+})();
+let flipAnim = null;
+
+// Chép canvas của trang thành một "tờ giấy" nổi để xoay 3D
+function makeSheet(i) {
+  const src = S.rendered.get(i)?.canvas;
+  const el = S.pageEls[i];
+  if (!src || !src.width || !el.classList.contains('ready')) return null;
+  const r = el.getBoundingClientRect();
+  const c = document.createElement('canvas');
+  c.width = src.width;
+  c.height = src.height;
+  c.getContext('2d').drawImage(src, 0, 0);
+  const sheet = h('div', {
+    class: 'flip-sheet page ready',
+    style: `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`,
+  }, c, h('div', { class: 'flip-shade' }), h('div', { class: 'flip-back' }));
+  return { sheet, canvas: c };
+}
+
+function turnPage(dir) {
+  if (!S.pdf) return;
+  flipAnim?.finish(); // đang lật dở thì cho xong ngay
+  const from = S.current, to = from + dir;
+  if (to < 1 || to > S.pdf.numPages) return;
+
+  const animate = S.layout === 'paged' && flipFx;
+  // Trang sau: tờ hiện tại lật sang trái lộ trang mới bên dưới.
+  // Trang trước: tờ trước đó lật từ trái về phủ lên trang hiện tại.
+  const made = animate && (dir > 0 ? makeSheet(from - 1) : makeSheet(to - 1));
+  if (!made) { goTo(to); return; }
+
+  const { sheet, canvas } = made;
+  els.view.append(sheet);
+  if (dir > 0) goTo(to);
+
+  const opts = { duration: 520, easing: 'cubic-bezier(.3,.1,.25,1)', fill: 'both' };
+  const frames = [
+    { transform: 'perspective(2200px) rotateY(0deg)' },
+    { transform: 'perspective(2200px) rotateY(-90deg)', offset: 0.5 },
+    { transform: 'perspective(2200px) rotateY(-180deg)' },
+  ];
+  if (dir < 0) frames.reverse();
+  const shade = sheet.querySelector('.flip-shade').animate(
+    dir > 0 ? [{ opacity: 0 }, { opacity: 0.45 }] : [{ opacity: 0.45 }, { opacity: 0 }], opts);
+  const anim = sheet.animate(frames, opts);
+  flipAnim = anim;
+  anim.onfinish = anim.oncancel = () => {
+    shade.cancel();
+    sheet.remove();
+    canvas.width = canvas.height = 0;
+    if (dir < 0) goTo(to);
+    if (flipAnim === anim) flipAnim = null;
+  };
+}
 
 // ---------- Zoom ----------
 
@@ -557,6 +634,15 @@ export function initReader() {
     saveProgress();
   });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyMode);
+
+  const syncFlip = () => document.querySelectorAll('[data-flip]').forEach((b) =>
+    b.classList.toggle('active', (b.dataset.flip === 'on') === flipFx));
+  document.querySelectorAll('[data-flip]').forEach((b) => b.onclick = () => {
+    flipFx = b.dataset.flip === 'on';
+    try { localStorage.setItem('flipFx', flipFx ? 'on' : 'off'); } catch { /* bỏ qua */ }
+    syncFlip();
+  });
+  syncFlip();
 
   // Phím tắt khi dùng máy tính
   document.addEventListener('keydown', (e) => {

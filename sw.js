@@ -1,6 +1,6 @@
 // Service worker: lưu toàn bộ file app vào bộ nhớ đệm để mở được khi không có mạng.
 // Khi sửa code, tăng VERSION để máy người dùng tải bản mới.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `khuyenhoc-${VERSION}`;
 
 // File cần có ngay từ đầu (đường dẫn tương đối để chạy được trong thư mục con trên GitHub Pages)

@@ -9,7 +9,7 @@ Không server, không backend, không tốn phí. Toàn bộ là file tĩnh, đ�
 
 - **Thư viện:** thêm PDF từ máy, xem ảnh bìa, % đã đọc, lần đọc gần nhất, xoá sách.
 - **Đọc PDF** bằng PDF.js (lưu sẵn trong `lib/`, không dùng CDN):
-  - Cuộn dọc liên tục hoặc lật từng trang (chạm mép trái/phải hoặc vuốt)
+  - Cuộn dọc liên tục hoặc lật từng trang (chạm mép trái/phải hoặc vuốt), có hiệu ứng lật sách 3D (tắt được trong nút Aa)
   - Chụm 2 ngón để zoom, nút − / ＋, chạm vào `100%` để trở về
   - Gõ số trang để nhảy tới, kéo thanh trượt tiến độ
   - Màu trang: tự động / sáng / tối (đảo màu trang PDF) / sepia

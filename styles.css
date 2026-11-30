@@ -238,6 +238,38 @@ input { font: inherit; font-size: 16px; /* >=16px để iOS không tự phóng t
 #view-reader[data-mode="sepia"] .page { background: #f4ecd8; }
 #view-reader[data-mode="sepia"] .page canvas { filter: sepia(0.75) saturate(1.4) brightness(0.96) contrast(0.95); }
 
+/* ===== Hiệu ứng lật sách (tờ giấy xoay 3D quanh gáy bên trái) ===== */
+.flip-sheet.page {
+  position: absolute;
+  z-index: 5;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  will-change: transform;
+  pointer-events: none;
+  background: transparent;
+  box-shadow: none;
+}
+.flip-sheet canvas, .flip-shade, .flip-back {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.flip-sheet canvas { box-shadow: 0 0 18px rgba(0, 0, 0, 0.35); }
+/* Bóng tối dần khi tờ giấy dựng đứng lên */
+.flip-shade { background: linear-gradient(to right, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.55)); opacity: 0; }
+/* Mặt sau tờ giấy */
+.flip-back {
+  transform: rotateY(180deg);
+  background: linear-gradient(to left, rgba(0, 0, 0, 0.22), transparent 35%), #f2f2f2;
+  box-shadow: 0 0 18px rgba(0, 0, 0, 0.35);
+}
+#view-reader[data-mode="dark"] .flip-back { background: linear-gradient(to left, rgba(0, 0, 0, 0.5), transparent 35%), #1c1c1c; }
+#view-reader[data-mode="sepia"] .flip-back { background: linear-gradient(to left, rgba(80, 50, 0, 0.2), transparent 35%), #eadfc4; }
+
 /* Thanh công cụ nổi trên vùng đọc */
 .bar {
   position: absolute;
@@ -383,6 +415,35 @@ input { font: inherit; font-size: 16px; /* >=16px để iOS không tự phóng t
 .book-stats li + li { border-top: 1px solid var(--border); }
 .book-stats span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .book-stats b { flex-shrink: 0; }
+
+/* ===== Màn hình lớn: iPhone Pro Max / Plus (414–430pt) ===== */
+@media (min-width: 400px) {
+  .cover { width: 72px; height: 100px; }
+  .topbar h1 { font-size: 24px; }
+  .book-title { font-size: 17px; }
+}
+
+/* Xoay ngang (iPhone ngang chỉ cao ~414pt): gộp thanh dưới thành 1 hàng, nút gọn hơn */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root { --tap: 44px; }
+  .reader-bottom { display: flex; align-items: center; gap: 8px; }
+  .reader-bottom .row:first-child { flex: 1; }
+  .reader-bottom .row + .row { gap: 6px; }
+  .panel { top: calc(var(--safe-t) + 50px); max-height: calc(100vh - 70px); }
+  .book-list { grid-template-columns: 1fr 1fr; }
+  .week-chart { height: 130px; }
+}
+
+/* iPad / màn rộng: thư viện 2 cột */
+@media (min-width: 700px) {
+  .book-list { grid-template-columns: 1fr 1fr; }
+  .content { max-width: 900px; margin: 0 auto; width: 100%; }
+}
+
+/* Người dùng bật "Giảm chuyển động" trong Cài đặt iOS */
+@media (prefers-reduced-motion: reduce) {
+  .bar, .toast { transition: none; }
+}
 
 /* ===== Thông báo ===== */
 .toast {
