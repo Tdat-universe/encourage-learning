@@ -38,7 +38,7 @@ js/stats.js       Màn hình thống kê
 js/backup.js      Xuất / nhập JSON
 js/util.js        Hàm dùng chung
 lib/pdfjs/        PDF.js 4.10.38 (bản legacy, hợp với Safari đời cũ) + files.json (danh sách font/cmaps để tải sẵn)
-icons/            Icon 192, 512, apple-touch-icon
+icons/            Icon 192, 512, ios-icon-180 (icon Màn hình chính iPhone)
 ```
 
 ---
