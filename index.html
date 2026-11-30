@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <!-- viewport-fit=cover: dùng cả vùng tai thỏ, tự chừa lề bằng safe-area -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Khuyến Học – Đọc PDF</title>
+  <meta name="description" content="Đọc PDF offline, lưu tiến độ và thời gian đọc.">
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#1e3a8a" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+
+  <!-- iOS: chạy toàn màn hình khi thêm vào Màn hình chính -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Khuyến Học">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+
+  <link rel="stylesheet" href="styles.css">
+  <link rel="modulepreload" href="lib/pdfjs/pdf.min.mjs">
+</head>
+<body>
+
+  <!-- ===== THƯ VIỆN ===== -->
+  <section id="view-library" class="view" hidden>
+    <header class="topbar">
+      <h1>Thư viện</h1>
+      <button id="btn-stats" class="icon-btn" aria-label="Thống kê">📊</button>
+    </header>
+    <main class="content">
+      <div id="empty-library" class="empty" hidden>
+        <div class="empty-icon">📚</div>
+        <p>Chưa có sách nào.</p>
+        <p class="muted">Bấm <b>Thêm PDF</b> để chọn file từ máy (ứng dụng Tệp, iCloud Drive…).<br>
+          Sách được lưu ngay trên máy, đọc được cả khi không có mạng.</p>
+      </div>
+      <ul id="book-list" class="book-list"></ul>
+    </main>
+    <div class="fab-wrap">
+      <button id="btn-add" class="fab">＋ Thêm PDF</button>
+    </div>
+    <input id="file-input" type="file" accept="application/pdf,.pdf" multiple hidden>
+  </section>
+
+  <!-- ===== TRÌNH ĐỌC ===== -->
+  <section id="view-reader" class="view" hidden>
+    <div id="scroller" class="scroller">
+      <div id="pages" class="pages"></div>
+    </div>
+
+    <header class="reader-top bar">
+      <button id="btn-back" class="icon-btn" aria-label="Về thư viện">‹</button>
+      <div id="reader-title" class="reader-title"></div>
+      <button id="btn-search" class="icon-btn" aria-label="Tìm kiếm">🔍</button>
+      <button id="btn-settings" class="icon-btn" aria-label="Hiển thị">Aa</button>
+    </header>
+
+    <footer class="reader-bottom bar">
+      <div class="row">
+        <button id="btn-prev" class="icon-btn" aria-label="Trang trước">◀</button>
+        <input id="page-slider" type="range" min="1" max="1" value="1" aria-label="Tiến độ">
+        <button id="btn-next" class="icon-btn" aria-label="Trang sau">▶</button>
+      </div>
+      <div class="row">
+        <label class="page-jump">
+          <input id="page-input" type="number" inputmode="numeric" min="1" value="1" aria-label="Đến trang">
+          <span>/ <span id="page-total">1</span></span>
+        </label>
+        <div class="zoom">
+          <button id="btn-zoom-out" class="icon-btn" aria-label="Thu nhỏ">−</button>
+          <button id="btn-zoom-reset" class="zoom-label" aria-label="Về 100%"><span id="zoom-label">100%</span></button>
+          <button id="btn-zoom-in" class="icon-btn" aria-label="Phóng to">＋</button>
+        </div>
+      </div>
+    </footer>
+
+    <div id="search-panel" class="panel" hidden>
+      <form id="search-form" class="search-form">
+        <input id="search-input" type="search" placeholder="Tìm trong sách (không cần dấu)" enterkeyhint="search" autocomplete="off">
+        <button type="submit" class="btn">Tìm</button>
+      </form>
+      <div id="search-status" class="muted"></div>
+      <ul id="search-results" class="search-results"></ul>
+    </div>
+
+    <div id="settings-panel" class="panel" hidden>
+      <div class="setting">
+        <div class="setting-label">Cách đọc</div>
+        <div class="seg">
+          <button data-layout="scroll">Cuộn dọc</button>
+          <button data-layout="paged">Lật trang</button>
+        </div>
+      </div>
+      <div class="setting">
+        <div class="setting-label">Màu trang</div>
+        <div class="seg">
+          <button data-mode="auto">Tự động</button>
+          <button data-mode="light">Sáng</button>
+          <button data-mode="dark">Tối</button>
+          <button data-mode="sepia">Sepia</button>
+        </div>
+      </div>
+      <p class="muted small">Chụm 2 ngón để phóng to. Ở chế độ lật trang: chạm mép trái/phải hoặc vuốt để lật. Chạm giữa màn hình để ẩn/hiện thanh công cụ.</p>
+    </div>
+
+    <div id="reader-loading" class="loading" hidden><div class="spinner"></div>Đang mở sách…</div>
+  </section>
+
+  <!-- ===== THỐNG KÊ ===== -->
+  <section id="view-stats" class="view" hidden>
+    <header class="topbar">
+      <button id="btn-stats-back" class="icon-btn" aria-label="Về thư viện">‹</button>
+      <h1>Thống kê</h1>
+      <span class="icon-btn-space"></span>
+    </header>
+    <main class="content">
+      <div class="cards">
+        <div class="card"><div class="card-label">Hôm nay</div><div id="stat-today" class="card-value">–</div></div>
+        <div class="card"><div class="card-label">7 ngày</div><div id="stat-week" class="card-value">–</div></div>
+        <div class="card"><div class="card-label">Tổng cộng</div><div id="stat-total" class="card-value">–</div></div>
+        <div class="card"><div class="card-label">Chuỗi ngày đọc</div><div id="stat-streak" class="card-value">–</div></div>
+      </div>
+
+      <h2>7 ngày gần đây (phút)</h2>
+      <div id="week-chart" class="week-chart"></div>
+
+      <h2>Theo từng sách</h2>
+      <ul id="book-stats" class="book-stats"></ul>
+
+      <h2>Sao lưu</h2>
+      <p class="muted small">Xuất tiến độ và thống kê ra file JSON (không gồm file PDF). Nên làm thường xuyên vì iOS có thể xoá dữ liệu web.</p>
+      <div class="btn-row">
+        <button id="btn-export" class="btn">Xuất dữ liệu</button>
+        <button id="btn-import" class="btn btn-ghost">Nhập dữ liệu</button>
+      </div>
+      <input id="import-input" type="file" accept="application/json,.json" hidden>
+      <p id="storage-info" class="muted small"></p>
+      <p class="muted small">Thời gian chỉ được tính khi app đang mở trên màn hình. Nếu không chạm vào màn hình quá 10 phút thì phần sau đó không được tính.</p>
+    </main>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
