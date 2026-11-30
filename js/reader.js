@@ -38,7 +38,12 @@ export async function openReader(id) {
   await closeReader();
   const book = await db.getBook(id);
   const blob = book && !book.missingFile && await db.getFile(id);
-  if (!blob) { toast('Không tìm thấy file sách'); location.hash = '#/'; return; }
+  if (!blob) {
+    try { localStorage.removeItem('openBook'); } catch { /* bỏ qua */ }
+    toast('Không tìm thấy file sách');
+    location.hash = '#/';
+    return;
+  }
 
   S.book = book;
   els.title.textContent = book.name;
@@ -48,6 +53,7 @@ export async function openReader(id) {
   } catch (e) {
     console.error(e);
     els.loading.hidden = true;
+    try { localStorage.removeItem('openBook'); } catch { /* bỏ qua */ }
     toast('Không mở được file PDF');
     location.hash = '#/';
     return;
@@ -60,7 +66,7 @@ export async function openReader(id) {
   // Giả định mọi trang cùng cỡ trang 1; trang khác cỡ sẽ được sửa khi render tới
   S.base = Array.from({ length: n }, () => ({ w: vp1.width, h: vp1.height }));
 
-  const p = book.progress || {};
+  const p = readBackupPos(book) || book.progress || {};
   S.zoom = p.zoom || 1;
   S.layout = p.layout || 'scroll';
   S.mode = p.mode || 'auto';
@@ -82,11 +88,20 @@ export async function openReader(id) {
   goTo(S.current);
   els.loading.hidden = true;
   timer.startReading(id);
+  // Nhớ sách đang mở: lần sau mở app sẽ vào thẳng sách này
+  try { localStorage.setItem('openBook', id); } catch { /* bỏ qua */ }
+}
+
+// Sách đang đọc dở lúc app bị tắt (nếu có)
+export function lastOpenBook() {
+  try { return localStorage.getItem('openBook'); } catch { return null; }
 }
 
 export async function closeReader() {
   if (!S.book) return;
   saveProgress.flush();
+  // Người dùng chủ động về thư viện: lần sau mở app không tự vào sách nữa
+  try { localStorage.removeItem('openBook'); } catch { /* bỏ qua */ }
   await timer.stopReading();
   S.searchRun++;
   S.io?.disconnect();
@@ -106,12 +121,39 @@ export async function closeReader() {
 
 // ---------- Lưu tiến độ (debounce) ----------
 
-const saveProgress = debounce(() => {
+// Lưu 2 nơi:
+//  - localStorage: ghi ngay lập tức (đồng bộ), nên kể cả kill app ngay sau khi lật vẫn còn
+//  - IndexedDB: ghi sau 300ms (gộp nhiều lần lật nhanh thành 1 lần ghi)
+const posKey = (id) => `pos:${id}`;
+
+function currentProgress() {
+  return { page: S.current, zoom: S.zoom, mode: S.mode, layout: S.layout };
+}
+
+function backupPos() {
   if (!S.book) return;
-  const progress = { page: S.current, zoom: S.zoom, mode: S.mode, layout: S.layout };
+  try { localStorage.setItem(posKey(S.book.id), JSON.stringify({ ...currentProgress(), t: Date.now() })); }
+  catch { /* chế độ riêng tư / hết chỗ: vẫn còn IndexedDB */ }
+}
+
+// Vị trí dự phòng trong localStorage, chỉ dùng nếu mới hơn bản trong IndexedDB
+function readBackupPos(book) {
+  try {
+    const p = JSON.parse(localStorage.getItem(posKey(book.id)));
+    if (p && p.t > (book.lastReadAt || 0)) return p;
+  } catch { /* bỏ qua */ }
+  return null;
+}
+
+const saveToDb = debounce(() => {
+  if (!S.book) return;
+  const progress = currentProgress();
   S.book.progress = progress;
   db.updateBook(S.book.id, { progress, lastReadAt: Date.now() });
-}, 800);
+}, 300);
+
+function saveProgress() { backupPos(); saveToDb(); }
+saveProgress.flush = () => { backupPos(); saveToDb.flush(); };
 
 // ---------- Bố cục & tỉ lệ ----------
 
@@ -335,19 +377,24 @@ let flipFx = (() => {
 })();
 let flipAnim = null;
 
-// Chép canvas của trang thành một "tờ giấy" nổi để xoay 3D
-function makeSheet(i) {
+const FLIP_MS = 520;
+
+// Chép canvas của trang i thành một "tờ giấy" nổi, đặt đúng chỗ trang đang hiện.
+// (Trang i có thể đang ẩn nên lấy vị trí từ trang đang hiện, cỡ từ chính trang i.)
+function makeSheet(i, anchorEl, extraClass = '') {
   const src = S.rendered.get(i)?.canvas;
   const el = S.pageEls[i];
   if (!src || !src.width || !el.classList.contains('ready')) return null;
-  const r = el.getBoundingClientRect();
+  const r = anchorEl.getBoundingClientRect();
+  const w = parseFloat(el.style.width) || r.width;
+  const hh = parseFloat(el.style.height) || r.height;
   const c = document.createElement('canvas');
   c.width = src.width;
   c.height = src.height;
   c.getContext('2d').drawImage(src, 0, 0);
   const sheet = h('div', {
-    class: 'flip-sheet page ready',
-    style: `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`,
+    class: `flip-sheet page ready ${extraClass}`,
+    style: `left:${r.left + (r.width - w) / 2}px;top:${r.top + (r.height - hh) / 2}px;width:${w}px;height:${hh}px`,
   }, c, h('div', { class: 'flip-shade' }), h('div', { class: 'flip-back' }));
   return { sheet, canvas: c };
 }
@@ -358,17 +405,23 @@ function turnPage(dir) {
   const from = S.current, to = from + dir;
   if (to < 1 || to > S.pdf.numPages) return;
 
+  const curEl = S.pageEls[from - 1];
   const animate = S.layout === 'paged' && flipFx;
-  // Trang sau: tờ hiện tại lật sang trái lộ trang mới bên dưới.
-  // Trang trước: tờ trước đó lật từ trái về phủ lên trang hiện tại.
-  const made = animate && (dir > 0 ? makeSheet(from - 1) : makeSheet(to - 1));
-  if (!made) { goTo(to); return; }
+  // Trang sau: tờ hiện tại lật sang trái, lộ trang mới bên dưới.
+  // Trang trước: tờ trước đó lật từ trái về, phủ lên trang hiện tại
+  //   (giữ một ảnh tĩnh của trang hiện tại ở dưới cho tới khi bị phủ kín).
+  const moving = animate && (dir > 0 ? makeSheet(from - 1, curEl) : makeSheet(to - 1, curEl));
+  const under = moving && dir < 0 ? makeSheet(from - 1, curEl, 'flip-under') : null;
 
-  const { sheet, canvas } = made;
+  // Đổi trang NGAY (lưu tiến độ, số trang) – không phụ thuộc hiệu ứng có chạy xong hay không
+  goTo(to);
+  if (!moving) return;
+
+  const { sheet, canvas } = moving;
+  if (under) els.view.append(under.sheet);
   els.view.append(sheet);
-  if (dir > 0) goTo(to);
 
-  const opts = { duration: 520, easing: 'cubic-bezier(.3,.1,.25,1)', fill: 'both' };
+  const opts = { duration: FLIP_MS, easing: 'cubic-bezier(.3,.1,.25,1)', fill: 'both' };
   const frames = [
     { transform: 'perspective(2200px) rotateY(0deg)' },
     { transform: 'perspective(2200px) rotateY(-90deg)', offset: 0.5 },
@@ -379,11 +432,14 @@ function turnPage(dir) {
     dir > 0 ? [{ opacity: 0 }, { opacity: 0.45 }] : [{ opacity: 0.45 }, { opacity: 0 }], opts);
   const anim = sheet.animate(frames, opts);
   flipAnim = anim;
+  // Phòng khi trình duyệt tạm dừng hiệu ứng (tiết kiệm pin, app bị ẩn): tự dọn sau một lúc
+  const guard = setTimeout(() => anim.finish(), FLIP_MS + 300);
   anim.onfinish = anim.oncancel = () => {
+    clearTimeout(guard);
     shade.cancel();
     sheet.remove();
     canvas.width = canvas.height = 0;
-    if (dir < 0) goTo(to);
+    if (under) { under.sheet.remove(); under.canvas.width = under.canvas.height = 0; }
     if (flipAnim === anim) flipAnim = null;
   };
 }
@@ -456,7 +512,9 @@ function onTouchEnd(e) {
     const sc = els.scroller;
     const canScrollX = sc.scrollWidth > sc.clientWidth + 2;
     const atLeft = sc.scrollLeft <= 1, atRight = sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 1;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - swipe.t < 600) {
+    // Vuốt ngang đủ dài (hoặc vuốt nhanh) là lật; vuốt chéo/dọc thì bỏ qua
+    const fast = Date.now() - swipe.t < 300;
+    if (Math.abs(dx) > (fast ? 30 : 50) && Math.abs(dx) > Math.abs(dy) * 1.3) {
       if (dx < 0 && (!canScrollX || atRight)) next();
       if (dx > 0 && (!canScrollX || atLeft)) prev();
     }
@@ -464,15 +522,11 @@ function onTouchEnd(e) {
   swipe = null;
 }
 
-// Chạm: chế độ lật trang – mép trái/phải để lật, giữa để ẩn/hiện thanh công cụ
-function onTap(e) {
-  if (e.target.closest('.hl-mark')) return;
-  const r = els.scroller.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width;
-  if (S.layout === 'paged' && x < 0.28) prev();
-  else if (S.layout === 'paged' && x > 0.72) next();
-  else els.view.classList.toggle('immersive');
+// Chạm vào trang: ẩn/hiện thanh công cụ (lật trang chỉ bằng vuốt)
+function onTap() {
+  const open = !els.searchPanel.hidden || !els.settingsPanel.hidden;
   closePanels();
+  if (!open) els.view.classList.toggle('immersive');
 }
 
 // ---------- Tìm kiếm ----------
@@ -607,8 +661,6 @@ export function initReader() {
   $('#btn-zoom-in').onclick = () => setZoom(S.zoom * 1.25);
   $('#btn-zoom-out').onclick = () => setZoom(S.zoom / 1.25);
   $('#btn-zoom-reset').onclick = () => setZoom(1);
-  $('#btn-prev').onclick = prev;
-  $('#btn-next').onclick = next;
   $('#btn-search').onclick = () => togglePanel(els.searchPanel);
   $('#btn-settings').onclick = () => togglePanel(els.settingsPanel);
 
@@ -651,6 +703,12 @@ export function initReader() {
     if (S.layout === 'paged' && ['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); prev(); }
     if (e.key === 'Escape') closePanels();
   });
+
+  // App bị ẩn (về màn hình chính, mở trình chuyển app để kill, khoá máy): lưu ngay
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') saveProgress.flush();
+  });
+  window.addEventListener('pagehide', () => saveProgress.flush());
 
   // Xoay màn hình / đổi cỡ cửa sổ: giữ trang đang đọc
   window.addEventListener('resize', debounce(() => {

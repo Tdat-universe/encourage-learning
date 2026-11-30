@@ -3,7 +3,7 @@
 //   #/read/<id>   đọc sách
 //   #/stats       thống kê
 import { renderLibrary, addFiles } from './js/library.js';
-import { initReader, openReader, closeReader } from './js/reader.js';
+import { initReader, openReader, closeReader, lastOpenBook } from './js/reader.js';
 import { renderStats } from './js/stats.js';
 import { exportData, importData } from './js/backup.js';
 import { $ } from './js/util.js';
@@ -50,6 +50,12 @@ importInput.onchange = async () => {
 
 initReader();
 window.addEventListener('hashchange', route);
+
+// Mở app (sau khi bị kill): nếu lúc trước đang đọc dở sách nào thì vào thẳng sách đó
+const resume = lastOpenBook();
+if (resume && (!location.hash || location.hash === '#/')) {
+  history.replaceState(null, '', `#/read/${encodeURIComponent(resume)}`);
+}
 route();
 
 // --- Service worker để chạy offline ---

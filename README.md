@@ -9,13 +9,13 @@ Không server, không backend, không tốn phí. Toàn bộ là file tĩnh, đ�
 
 - **Thư viện:** thêm PDF từ máy, xem ảnh bìa, % đã đọc, lần đọc gần nhất, xoá sách.
 - **Đọc PDF** bằng PDF.js (lưu sẵn trong `lib/`, không dùng CDN):
-  - Cuộn dọc liên tục hoặc lật từng trang (chạm mép trái/phải hoặc vuốt), có hiệu ứng lật sách 3D (tắt được trong nút Aa)
+  - Cuộn dọc liên tục hoặc lật từng trang bằng cách vuốt (trái = trang sau, phải = trang trước), có hiệu ứng lật sách 3D (tắt được trong nút Aa)
   - Chụm 2 ngón để zoom, nút − / ＋, chạm vào `100%` để trở về
   - Gõ số trang để nhảy tới, kéo thanh trượt tiến độ
   - Màu trang: tự động / sáng / tối (đảo màu trang PDF) / sepia
   - Tìm chữ trong sách, gõ không dấu cũng được (gõ "sach" vẫn ra "sách")
   - Chỉ vẽ các trang gần màn hình, trang ở xa thì giải phóng canvas để tiết kiệm RAM
-- **Tự lưu tiến độ** cho từng sách (trang, zoom, cách đọc, màu trang). Mở lại là đọc tiếp đúng chỗ cũ.
+- **Tự lưu tiến độ** cho từng sách (trang, zoom, cách đọc, màu trang) ngay khi lật trang, kể cả khi kill app. Mở lại app là vào thẳng sách đang đọc dở, đúng trang cũ.
 - **Thời gian đọc:** chỉ tính khi app đang hiện trên màn hình, không chạy nền và không có bộ đếm chạy liên tục.
   Màn hình thống kê có số phút hôm nay, 7 ngày, tổng cộng, chuỗi ngày đọc và thời gian theo từng sách.
 - **Offline:** service worker lưu sẵn toàn bộ app; file PDF nằm trong IndexedDB.

@@ -250,6 +250,8 @@ input { font: inherit; font-size: 16px; /* >=16px để iOS không tự phóng t
   background: transparent;
   box-shadow: none;
 }
+/* Ảnh tĩnh của trang cũ nằm dưới tờ đang lật (khi lật lùi) */
+.flip-sheet.flip-under { z-index: 4; }
 .flip-sheet canvas, .flip-shade, .flip-back {
   position: absolute;
   inset: 0;
@@ -306,7 +308,6 @@ input { font: inherit; font-size: 16px; /* >=16px để iOS không tự phóng t
 }
 .reader-bottom .row { display: flex; align-items: center; gap: 6px; }
 .reader-bottom .row + .row { justify-content: space-between; }
-#btn-prev, #btn-next { font-size: 16px; }
 #page-slider { flex: 1; min-width: 0; height: var(--tap); accent-color: var(--accent); }
 .page-jump { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 #page-input {

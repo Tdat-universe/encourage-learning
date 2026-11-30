@@ -49,6 +49,7 @@ export async function renderLibrary() {
         onclick: async () => {
           if (!confirm(`Xoá "${b.name}" khỏi máy?\n(Thống kê thời gian đọc vẫn được giữ)`)) return;
           await db.deleteBook(b.id);
+          try { localStorage.removeItem(`pos:${b.id}`); } catch { /* bỏ qua */ }
           renderLibrary();
         },
       }, '🗑'),
