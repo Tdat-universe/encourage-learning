@@ -1,9 +1,12 @@
-// Service worker: lưu toàn bộ file app vào bộ nhớ đệm để mở được khi không có mạng.
+// Service worker: lưu toàn bộ file app vào bộ nhớ đệm để mở và đọc được khi không có mạng.
 // Khi sửa code, tăng VERSION để máy người dùng tải bản mới.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = `khuyenhoc-${VERSION}`;
+// PDF.js để bộ đệm riêng, không đổi khi cập nhật app (khỏi tải lại ~4 MB mỗi lần)
+const PDFJS_VERSION = '4.10.38';
+const LIB_CACHE = `khuyenhoc-pdfjs-${PDFJS_VERSION}`;
 
-// File cần có ngay từ đầu (đường dẫn tương đối để chạy được trong thư mục con trên GitHub Pages)
+// File của app (đường dẫn tương đối để chạy được trong thư mục con trên GitHub Pages)
 const APP_FILES = [
   './',
   './index.html',
@@ -18,32 +21,56 @@ const APP_FILES = [
   './js/reader.js',
   './js/stats.js',
   './js/backup.js',
-  './lib/pdfjs/pdf.min.mjs',
-  './lib/pdfjs/pdf.worker.min.mjs',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
   './icons/favicon-32.png',
 ];
 
+// Lõi PDF.js – bắt buộc phải có
+const LIB_CORE = ['./lib/pdfjs/pdf.min.mjs', './lib/pdfjs/pdf.worker.min.mjs'];
+
+// Thêm các file vào bộ đệm, bỏ qua file đã có sẵn
+async function addMissing(cacheName, urls, required) {
+  const cache = await caches.open(cacheName);
+  const results = await Promise.allSettled(urls.map(async (u) => {
+    if (await cache.match(u)) return;
+    const res = await fetch(new Request(u, { cache: 'reload' }));
+    if (!res.ok) throw new Error(`${u}: ${res.status}`);
+    await cache.put(u, res);
+  }));
+  const failed = results.filter((r) => r.status === 'rejected');
+  if (required && failed.length) throw failed[0].reason; // thiếu file bắt buộc thì cài lại lần sau
+}
+
 self.addEventListener('install', (e) => {
-  e.waitUntil(
-    caches.open(CACHE)
-      .then((c) => c.addAll(APP_FILES.map((u) => new Request(u, { cache: 'reload' }))))
-      .then(() => self.skipWaiting()),
-  );
+  e.waitUntil((async () => {
+    // File app: luôn tải bản mới nhất
+    const cache = await caches.open(CACHE);
+    await cache.addAll(APP_FILES.map((u) => new Request(u, { cache: 'reload' })));
+    await addMissing(LIB_CACHE, LIB_CORE, true);
+    // Font chuẩn + bảng mã (cmaps) của PDF.js: cần cho PDF không nhúng font
+    // hoặc có chữ Trung/Nhật/Hàn. Tải sẵn để mở sách lần đầu khi offline vẫn đúng chữ.
+    try {
+      const list = await (await fetch('./lib/pdfjs/files.json', { cache: 'reload' })).json();
+      await addMissing(LIB_CACHE, list.map((f) => `./lib/pdfjs/${f}`), false);
+    } catch { /* thiếu vài file phụ thì lúc dùng sẽ tải bù */ }
+    await self.skipWaiting();
+  })());
 });
 
-// Xoá bộ đệm của phiên bản cũ
+// Xoá bộ đệm của phiên bản cũ (giữ bộ đệm PDF.js hiện tại)
 self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('khuyenhoc-') && k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
-  );
+  e.waitUntil((async () => {
+    const keep = [CACHE, LIB_CACHE];
+    for (const k of await caches.keys()) {
+      if (k.startsWith('khuyenhoc-') && !keep.includes(k)) await caches.delete(k);
+    }
+    await self.clients.claim();
+  })());
 });
 
-// Ưu tiên bộ đệm; file chưa có (vd. font/cmaps của PDF.js) thì tải về và lưu lại cho lần sau
+// Ưu tiên bộ đệm (chạy được khi mất mạng); file chưa có thì tải về rồi lưu lại
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -60,7 +87,8 @@ self.addEventListener('fetch', (e) => {
     caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
       if (res.ok && res.type === 'basic') {
         const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy));
+        const target = url.pathname.includes('/lib/pdfjs/') ? LIB_CACHE : CACHE;
+        caches.open(target).then((c) => c.put(req, copy));
       }
       return res;
     })),

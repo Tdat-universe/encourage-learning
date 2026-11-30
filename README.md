@@ -18,7 +18,7 @@ Không server, không backend, không tốn phí. Toàn bộ là file tĩnh, đ�
 - **Tự lưu tiến độ** cho từng sách (trang, zoom, cách đọc, màu trang) ngay khi lật trang, kể cả khi kill app. Mở lại app là vào thẳng sách đang đọc dở, đúng trang cũ.
 - **Thời gian đọc:** chỉ tính khi app đang hiện trên màn hình, không chạy nền và không có bộ đếm chạy liên tục.
   Màn hình thống kê có số phút hôm nay, 7 ngày, tổng cộng, chuỗi ngày đọc và thời gian theo từng sách.
-- **Offline:** service worker lưu sẵn toàn bộ app; file PDF nằm trong IndexedDB.
+- **Offline (không cần mạng):** service worker tải sẵn toàn bộ app, PDF.js cùng font chuẩn và bảng mã (~4 MB) ngay lần đầu mở; file PDF nằm trong IndexedDB. Tắt mạng hay bật chế độ máy bay vẫn mở app, đọc, tìm kiếm và lưu tiến độ bình thường. Khi mất mạng, thư viện hiện nhãn "Offline".
 - **Sao lưu:** xuất/nhập tiến độ và thống kê ra file JSON.
 
 ## Cấu trúc thư mục
@@ -37,7 +37,7 @@ js/reader.js      Trình đọc (zoom, lật trang, tìm kiếm, render lười)
 js/stats.js       Màn hình thống kê
 js/backup.js      Xuất / nhập JSON
 js/util.js        Hàm dùng chung
-lib/pdfjs/        PDF.js 4.10.38 (bản legacy, hợp với Safari đời cũ)
+lib/pdfjs/        PDF.js 4.10.38 (bản legacy, hợp với Safari đời cũ) + files.json (danh sách font/cmaps để tải sẵn)
 icons/            Icon 192, 512, apple-touch-icon
 ```
 
@@ -82,7 +82,7 @@ Sau khi đẩy code lên, có thể phải mở app 2 lần thì mới thấy b�
 4. Kéo xuống, chọn **Thêm vào MH chính** (*Add to Home Screen*). Nếu không thấy, bấm **Sửa tác vụ** để bật lên.
 5. Bấm **Thêm**. Icon **Khuyến Học** sẽ xuất hiện trên Màn hình chính.
 6. **Luôn mở app từ icon này.** Dữ liệu (sách, tiến độ) của app trên Màn hình chính **tách biệt** với dữ liệu khi mở bằng tab Safari.
-7. Mở app khi có mạng **một lần** để tải đủ file. Sau đó dùng offline được.
+7. Mở app khi có mạng **một lần** và đợi tới khi hiện thông báo **"✓ Đã tải xong – giờ đọc được cả khi không có mạng"** (vài giây). Từ đó tắt mạng vẫn dùng được. Sách phải được **thêm vào app** thì mới đọc offline được (file chỉ nằm trên iCloud mà chưa tải về máy thì cần mạng lúc thêm).
 8. Bấm **＋ Thêm PDF** để chọn sách từ ứng dụng **Tệp** (iCloud Drive, trên iPhone, Google Drive…).
 
 ---

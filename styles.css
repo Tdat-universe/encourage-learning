@@ -81,6 +81,14 @@ input { font: inherit; font-size: 16px; /* >=16px để iOS không tự phóng t
 #view-stats .topbar { padding-left: calc(var(--safe-l) + 4px); }
 #view-stats .topbar h1 { text-align: center; font-size: 18px; }
 .icon-btn-space { width: var(--tap); }
+.chip {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
 
 .content {
   flex: 1;

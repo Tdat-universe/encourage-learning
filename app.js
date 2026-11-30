@@ -6,7 +6,7 @@ import { renderLibrary, addFiles } from './js/library.js';
 import { initReader, openReader, closeReader, lastOpenBook } from './js/reader.js';
 import { renderStats } from './js/stats.js';
 import { exportData, importData } from './js/backup.js';
-import { $ } from './js/util.js';
+import { $, toast } from './js/util.js';
 
 const views = ['library', 'reader', 'stats'];
 function show(name) {
@@ -58,9 +58,24 @@ if (resume && (!location.hash || location.hash === '#/')) {
 }
 route();
 
-// --- Service worker để chạy offline ---
+// --- Chạy offline ---
+// Lần đầu mở app (có mạng): service worker tải toàn bộ app về máy, xong thì báo cho người dùng
 if ('serviceWorker' in navigator) {
+  const firstInstall = !navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    toast(firstInstall ? '✓ Đã tải xong – giờ đọc được cả khi không có mạng' : '✓ Đã cập nhật bản mới');
+  });
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW lỗi:', e));
   });
 }
+
+// Xin giữ dữ liệu lâu dài (sách trong IndexedDB) để iOS không tự xoá khi máy đầy
+navigator.storage?.persist?.().catch(() => {});
+
+// Hiện nhãn "Offline" khi mất mạng (chỉ để báo, app vẫn chạy bình thường)
+const netChip = $('#net-status');
+const updateNet = () => { netChip.hidden = navigator.onLine; };
+window.addEventListener('online', updateNet);
+window.addEventListener('offline', () => { updateNet(); toast('Đang offline – vẫn đọc được sách đã thêm'); });
+updateNet();
