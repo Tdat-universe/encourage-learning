@@ -55,6 +55,7 @@ export async function openReader(id) {
   }
 
   S.book = book;
+  S.ready = false; // chưa khôi phục xong vị trí: chưa được lưu (tránh ghi đè bằng trang 1)
   els.title.textContent = book.name;
   els.loading.hidden = false;
   try {
@@ -107,6 +108,7 @@ export async function openReader(id) {
   syncViewUI();
   els.loading.hidden = true;
   els.loadingText.textContent = 'Đang mở sách…';
+  S.ready = true;
   timer.startReading(id);
   // Nhớ sách đang mở: lần sau mở app sẽ vào thẳng sách này
   try { localStorage.setItem('openBook', id); } catch { /* bỏ qua */ }
@@ -120,6 +122,7 @@ export function lastOpenBook() {
 export async function closeReader() {
   if (!S.book) return;
   saveProgress.flush();
+  S.ready = false;
   // Người dùng chủ động về thư viện: lần sau mở app không tự vào sách nữa
   try { localStorage.removeItem('openBook'); } catch { /* bỏ qua */ }
   await timer.stopReading();
@@ -177,8 +180,8 @@ const saveToDb = debounce(() => {
   db.updateBook(S.book.id, { progress, lastReadAt: Date.now() });
 }, 300);
 
-function saveProgress() { backupPos(); saveToDb(); }
-saveProgress.flush = () => { backupPos(); saveToDb.flush(); };
+function saveProgress() { if (S.ready) { backupPos(); saveToDb(); } }
+saveProgress.flush = () => { if (S.ready) { backupPos(); saveToDb.flush(); } };
 
 // ---------- Bố cục & tỉ lệ ----------
 

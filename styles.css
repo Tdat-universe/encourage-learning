@@ -293,8 +293,13 @@ input { font: inherit; font-size: 16px; /* >=16px để iOS không tự phóng t
   top: calc(var(--tv-top, 56px) + 16px);
   bottom: calc(var(--tv-bot, 96px) + 12px);
   overflow: hidden;
+  contain: paint;        /* cắt gọn cả phần chữ tràn (các trang khác) để không đè lên nút */
   touch-action: pan-y;
+  cursor: pointer;       /* iOS chỉ gửi "click" cho vùng được coi là bấm được */
+  -webkit-user-select: none;
+  user-select: none;     /* chạm giữ không bôi đen chữ, tránh kẹt thao tác */
 }
+.text-view { isolation: isolate; z-index: 0; }
 .tv-content {
   margin: 0 20px;
   font-family: "Times New Roman", "Noto Serif", serif; /* font có đủ chữ tiếng Việt (Georgia thiếu dấu kép) */

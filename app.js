@@ -64,8 +64,18 @@ route();
 if ('serviceWorker' in navigator) {
   const firstInstall = !navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    toast(firstInstall ? '✓ Đã tải xong – giờ đọc được cả khi không có mạng' : '✓ Đã cập nhật bản mới');
+    if (firstInstall) { toast('✓ Đã tải xong – giờ đọc được cả khi không có mạng'); return; }
+    // Có bản mới: tải lại ngay để dùng code mới (vị trí đang đọc đã được lưu khi trang bị đóng,
+    // mở lại sẽ vào đúng sách, đúng trang)
+    try { sessionStorage.setItem('justUpdated', '1'); } catch { /* bỏ qua */ }
+    location.reload();
   });
+  try {
+    if (sessionStorage.getItem('justUpdated')) {
+      sessionStorage.removeItem('justUpdated');
+      setTimeout(() => toast('✓ Đã cập nhật bản mới'), 800);
+    }
+  } catch { /* bỏ qua */ }
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW lỗi:', e));
   });

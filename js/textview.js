@@ -302,23 +302,29 @@ export class TextView {
   }
 
   // Vuốt ngang để lật trang, chạm để ẩn/hiện thanh công cụ
+  // Dùng pointer events: chạy cho cả ngón tay (iPhone) lẫn chuột (máy tính)
   bindTouch() {
-    let sw = null;
-    this.vp.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1) { sw = null; return; }
-      const t = e.touches[0];
-      sw = { x: t.clientX, y: t.clientY, t: Date.now() };
-    }, { passive: true });
-    this.vp.addEventListener('touchend', (e) => {
-      if (!sw || !e.changedTouches.length) { sw = null; return; }
-      const t = e.changedTouches[0];
-      const dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+    let sw = null, swipedAt = 0;
+    this.vp.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary) { sw = null; return; }
+      sw = { x: e.clientX, y: e.clientY, t: Date.now() };
+    });
+    const end = (e) => {
+      if (!sw || !e.isPrimary) return;
+      const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
       const fast = Date.now() - sw.t < 300;
+      sw = null;
       if (Math.abs(dx) > (fast ? 30 : 50) && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        swipedAt = Date.now();
         if (dx < 0) this.next(); else this.prev();
       }
-      sw = null;
-    }, { passive: true });
-    this.vp.addEventListener('click', () => this.cb.onTap());
+    };
+    this.vp.addEventListener('pointerup', end);
+    this.vp.addEventListener('pointercancel', () => { sw = null; });
+    // Chạm (không phải vuốt) → ẩn/hiện thanh công cụ
+    this.vp.addEventListener('click', () => {
+      if (Date.now() - swipedAt < 400) return; // cú "click" sinh ra sau khi kéo chuột
+      this.cb.onTap();
+    });
   }
 }
