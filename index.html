@@ -61,11 +61,6 @@
       <div id="pages" class="pages"></div>
     </div>
 
-    <!-- Chế độ đọc dạng chữ: chữ tách từ PDF, tự chia trang theo cỡ chữ -->
-    <div id="text-view" class="text-view" hidden>
-      <div class="tv-viewport"><div class="tv-content" lang="vi"></div></div>
-    </div>
-
     <header class="reader-top bar">
       <button id="btn-back" class="icon-btn" aria-label="Về thư viện">‹</button>
       <div id="reader-title" class="reader-title"></div>
@@ -100,31 +95,6 @@
     </div>
 
     <div id="settings-panel" class="panel" hidden>
-      <div class="setting">
-        <div class="setting-label">Kiểu hiển thị</div>
-        <div class="seg">
-          <button data-show="pdf">PDF gốc</button>
-          <button data-show="text">Dạng chữ</button>
-        </div>
-      </div>
-      <div id="text-settings" hidden>
-        <div class="setting">
-          <div class="setting-label">Kiểu chữ</div>
-          <div class="seg">
-            <button data-font="serif" class="font-serif">Có chân</button>
-            <button data-font="sans" class="font-sans">Không chân</button>
-          </div>
-        </div>
-        <div class="setting">
-          <div class="setting-label">Giãn dòng</div>
-          <div class="seg">
-            <button data-lh="1.4">Hẹp</button>
-            <button data-lh="1.6">Vừa</button>
-            <button data-lh="1.9">Rộng</button>
-          </div>
-        </div>
-        <p class="muted small">Đổi cỡ chữ bằng nút − / ＋ ở thanh dưới. Chữ to hơn thì số trang tăng lên. Dạng chữ không có ảnh/bảng của PDF; nếu chữ hiện lỗi, hãy chọn PDF gốc.</p>
-      </div>
       <div id="layout-setting" class="setting">
         <div class="setting-label">Cách đọc</div>
         <div class="seg">

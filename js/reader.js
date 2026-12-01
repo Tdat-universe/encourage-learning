@@ -4,7 +4,6 @@ import { db } from './db.js';
 import { openPdf, pdfjsLib } from './pdf.js';
 import * as timer from './timer.js';
 import { $, h, debounce, toast } from './util.js';
-import { TextView, extractParagraphs, TEXT_VERSION } from './textview.js';
 
 const MIN_ZOOM = 0.5, MAX_ZOOM = 5;
 const MAX_CANVAS_PX = 6_000_000; // giới hạn điểm ảnh mỗi canvas (iOS hạn chế bộ nhớ canvas)
@@ -19,14 +18,7 @@ const S = {
   io: null,
   scale: 1, zoom: 1, layout: 'paged', layoutChosen: false, mode: 'auto', current: 1,
   textCache: new Map(), hlQuery: '', searchRun: 0,
-  // Chế độ đọc dạng chữ
-  view: 'pdf',                          // 'pdf' | 'text'
-  tset: { fs: 20, lh: 1.6, ff: 'serif' }, // cỡ chữ, giãn dòng, kiểu chữ
-  tpara: null,                          // đoạn đang đọc
-  tpage: 1,
-  paras: null,
 };
-let tv = null; // màn hình chữ (TextView)
 
 const els = {};
 function grab() {
@@ -37,7 +29,7 @@ function grab() {
     searchPanel: $('#search-panel'), searchInput: $('#search-input'),
     searchStatus: $('#search-status'), searchResults: $('#search-results'),
     settingsPanel: $('#settings-panel'),
-    textView: $('#text-view'), loadingText: $('#loading-text'),
+    loadingText: $('#loading-text'),
   });
 }
 
@@ -83,12 +75,6 @@ export async function openReader(id) {
   S.layout = S.layoutChosen && p.layout ? p.layout : 'paged';
   S.mode = p.mode || 'auto';
   S.current = Math.min(Math.max(1, p.page || 1), n);
-  S.view = 'pdf'; // dựng PDF trước, chuyển sang dạng chữ (nếu lần trước dùng) ở cuối
-  const wantText = p.view === 'text';
-  // Mở thẳng vào dạng chữ: ẩn khung PDF để không tốn công vẽ trang PDF
-  els.scroller.hidden = wantText;
-  S.tset = { fs: p.tfs || 20, lh: p.tlh || 1.6, ff: p.tff || 'serif' };
-  S.tpara = Number.isInteger(p.tpara) ? p.tpara : null;
 
   S.pageEls = S.base.map((_, i) => h('div', { class: 'page', 'data-i': i }, h('div', { class: 'hl' })));
   els.pages.replaceChildren(...S.pageEls);
@@ -104,8 +90,6 @@ export async function openReader(id) {
   computeScale();
   layoutPages();
   goTo(S.current);
-  if (wantText) await enterText();
-  syncViewUI();
   els.loading.hidden = true;
   els.loadingText.textContent = 'Đang mở sách…';
   S.ready = true;
@@ -127,8 +111,6 @@ export async function closeReader() {
   try { localStorage.removeItem('openBook'); } catch { /* bỏ qua */ }
   await timer.stopReading();
   S.searchRun++;
-  if (S.view === 'text') leaveTextDom();
-  Object.assign(S, { view: 'pdf', paras: null, tpara: null });
   S.io?.disconnect();
   for (const i of [...S.rendered.keys()]) releasePage(i);
   els.pages.replaceChildren();
@@ -153,9 +135,7 @@ const posKey = (id) => `pos:${id}`;
 
 function currentProgress() {
   return {
-    page: S.current, zoom: S.zoom, mode: S.mode, layout: S.layout, layoutChosen: S.layoutChosen,
-    view: S.view, tfs: S.tset.fs, tlh: S.tset.lh, tff: S.tset.ff, tpara: S.tpara,
-  };
+    page: S.current, zoom: S.zoom, mode: S.mode, layout: S.layout, layoutChosen: S.layoutChosen };
 }
 
 function backupPos() {
@@ -199,7 +179,7 @@ function computeScale() {
   S.availW = els.scroller.clientWidth - GAP * 2;
   S.availH = els.scroller.clientHeight - top - bot - GAP * 2;
   S.scale = pageScale(0);
-  updateZoomLabel();
+  els.zoomLabel.textContent = `${Math.round(S.zoom * 100)}%`;
 }
 
 // Mỗi trang có tỉ lệ riêng để vừa khung (trang ngang/dọc lẫn lộn vẫn vừa màn hình)
@@ -227,11 +207,6 @@ function applyLayout(relayout = true) {
   els.scroller.classList.toggle('paged', S.layout === 'paged');
   document.querySelectorAll('button[data-layout]').forEach((b) =>
     b.classList.toggle('active', b.dataset.layout === S.layout));
-  if (relayout && S.view === 'text') {
-    tv.setLayout(S.layout);
-    tv.relayout(S.tpara ?? 0);
-    return;
-  }
   if (relayout) {
     const cur = S.current;
     computeScale();
@@ -340,7 +315,6 @@ function freeCanvas(c) { c.width = 0; c.height = 0; }
 
 export function goTo(n) {
   if (!S.pdf) return;
-  if (S.view === 'text') { tv.goToPara(paraForPage(n)); return; } // vd. bấm kết quả tìm kiếm
   n = Math.min(Math.max(1, Math.round(n) || 1), S.pdf.numPages);
   const changed = n !== S.current;
   if (S.layout === 'paged') {
@@ -435,7 +409,6 @@ function makeSheet(i, anchorEl, extraClass = '') {
 
 function turnPage(dir) {
   if (!S.pdf) return;
-  if (S.view === 'text') { if (dir > 0) tv.next(); else tv.prev(); return; }
   flipAnim?.finish(); // đang lật dở thì cho xong ngay
   const from = S.current, to = from + dir;
   if (to < 1 || to > S.pdf.numPages) return;
@@ -655,136 +628,6 @@ function redrawHighlights() {
   for (const i of S.rendered.keys()) drawHighlights(i);
 }
 
-// ---------- Chế độ đọc dạng chữ ----------
-
-// Lấy chữ đã tách (lưu sẵn trong máy), chưa có thì tách từ PDF
-async function loadParas() {
-  const id = S.book.id;
-  const cached = await db.getText(id).catch(() => null);
-  if (cached?.v === TEXT_VERSION) return cached.paras;
-  els.loading.hidden = false;
-  els.loadingText.textContent = 'Đang tách chữ… 0%';
-  const pdf = S.pdf;
-  const paras = await extractParagraphs(pdf, (p, n) => {
-    els.loadingText.textContent = `Đang tách chữ… ${Math.round((p / n) * 100)}%`;
-  });
-  if (S.pdf !== pdf) return null; // đã đóng sách giữa chừng
-  db.putText({ id, v: TEXT_VERSION, paras }).catch(() => {});
-  return paras;
-}
-
-// Đoạn đầu tiên thuộc trang PDF n (để chuyển qua lại giữ đúng chỗ)
-function paraForPage(n) {
-  const i = S.paras?.findIndex((pa) => pa.p >= n - 1) ?? 0;
-  return i < 0 ? S.paras.length - 1 : i;
-}
-
-async function enterText() {
-  const book = S.book;
-  let paras;
-  try { paras = await loadParas(); } catch (e) { console.error(e); }
-  els.loading.hidden = true;
-  els.loadingText.textContent = 'Đang mở sách…';
-  if (S.book !== book) return;
-  const chars = paras ? paras.reduce((s, pa) => s + pa.t.length, 0) : 0;
-  if (!paras || chars < S.pdf.numPages * 15) {
-    // Gần như không có chữ: PDF là ảnh scan
-    toast('PDF này là ảnh chụp/scan, không có chữ để đọc dạng chữ');
-    S.view = 'pdf';
-    if (els.scroller.hidden) { // đã ẩn khung PDF lúc mở sách → hiện lại
-      els.scroller.hidden = false;
-      computeScale();
-      layoutPages();
-      goTo(S.current);
-    }
-    return;
-  }
-  S.paras = paras;
-  S.view = 'text';
-  // Giải phóng ảnh trang PDF cho nhẹ máy
-  for (const i of [...S.rendered.keys()]) releasePage(i);
-  els.scroller.hidden = true;
-  els.textView.hidden = false;
-  tv.setParas(paras);
-  applyTextStyle(false);
-  tv.setLayout(S.layout);
-  setTvBars();
-  const start = S.tpara != null && S.tpara < paras.length ? S.tpara : paraForPage(S.current);
-  tv.relayout(start);
-}
-
-// Chừa chỗ cho thanh công cụ trên/dưới (cao thấp khác nhau khi xoay ngang)
-function setTvBars() {
-  const { top, bot } = bars();
-  els.textView.style.setProperty('--tv-top', `${top}px`);
-  els.textView.style.setProperty('--tv-bot', `${bot}px`);
-}
-
-function leaveTextDom() {
-  tv.clear();
-  els.textView.hidden = true;
-  els.scroller.hidden = false;
-}
-
-function exitText() {
-  const pa = S.paras?.[tv.currentPara()];
-  const page = pa ? pa.p + 1 : S.current;
-  leaveTextDom();
-  S.view = 'pdf';
-  els.slider.max = S.pdf.numPages;
-  els.pageTotal.textContent = S.pdf.numPages;
-  els.pageInput.max = S.pdf.numPages;
-  computeScale();
-  layoutPages();
-  goTo(page);
-}
-
-// TextView báo đã sang trang mới
-function onTextChange(page, total, para) {
-  const changed = page !== S.tpage;
-  S.tpage = page;
-  S.tpara = para;
-  S.current = (S.paras?.[para]?.p ?? 0) + 1; // trang PDF tương ứng (để thư viện tính %)
-  els.slider.max = total;
-  els.slider.value = page;
-  els.pageTotal.textContent = total;
-  els.pageInput.max = total;
-  if (document.activeElement !== els.pageInput) els.pageInput.value = page;
-  saveProgress();
-  timer.activity();
-  if (changed) timer.flush().then(() => timer.activity());
-}
-
-function setFontSize(fs) {
-  S.tset.fs = Math.max(14, Math.min(40, fs));
-  applyTextStyle();
-}
-
-function applyTextStyle(relayout = true) {
-  tv.setStyle(S.tset);
-  document.querySelectorAll('button[data-font]').forEach((b) => b.classList.toggle('active', b.dataset.font === S.tset.ff));
-  document.querySelectorAll('button[data-lh]').forEach((b) => b.classList.toggle('active', +b.dataset.lh === S.tset.lh));
-  updateZoomLabel();
-  if (relayout && S.view === 'text') {
-    tv.relayout(S.tpara ?? 0);
-    saveProgress();
-  }
-}
-
-function updateZoomLabel() {
-  els.zoomLabel.textContent = S.view === 'text' ? `Cỡ ${S.tset.fs}` : `${Math.round(S.zoom * 100)}%`;
-}
-
-// Hiện đúng nút đang chọn + nhóm cài đặt riêng của chế độ chữ
-function syncViewUI() {
-  document.querySelectorAll('button[data-show]').forEach((b) => b.classList.toggle('active', b.dataset.show === S.view));
-  $('#text-settings').hidden = S.view !== 'text';
-  $('#flip-setting').hidden = S.view === 'text';
-  $('#layout-setting').hidden = S.view === 'text'; // dạng chữ luôn lật trang
-  els.view.classList.toggle('text-mode', S.view === 'text');
-  updateZoomLabel();
-}
-
 // ---------- Bảng tìm kiếm / cài đặt ----------
 
 function closePanels() {
@@ -823,16 +666,14 @@ export function initReader() {
   }, { passive: false });
 
   $('#btn-back').onclick = () => { location.hash = '#/'; };
-  // Chế độ PDF: phóng to trang. Chế độ chữ: đổi cỡ chữ (trang tự chia lại).
-  $('#btn-zoom-in').onclick = () => (S.view === 'text' ? setFontSize(S.tset.fs + 1) : setZoom(S.zoom * 1.25));
-  $('#btn-zoom-out').onclick = () => (S.view === 'text' ? setFontSize(S.tset.fs - 1) : setZoom(S.zoom / 1.25));
-  $('#btn-zoom-reset').onclick = () => (S.view === 'text' ? setFontSize(20) : setZoom(1));
+  $('#btn-zoom-in').onclick = () => setZoom(S.zoom * 1.25);
+  $('#btn-zoom-out').onclick = () => setZoom(S.zoom / 1.25);
+  $('#btn-zoom-reset').onclick = () => setZoom(1);
   $('#btn-search').onclick = () => togglePanel(els.searchPanel);
   $('#btn-settings').onclick = () => togglePanel(els.settingsPanel);
 
   els.slider.addEventListener('input', () => { els.pageInput.value = els.slider.value; });
-  // Thanh trượt / ô số trang: ở chế độ chữ là số trang đã chia lại
-  const jump = (n) => (S.view === 'text' ? tv.goToPage(n) : goTo(n));
+  const jump = (n) => goTo(n);
   els.slider.addEventListener('change', () => jump(+els.slider.value));
   els.pageInput.addEventListener('change', () => { jump(+els.pageInput.value); els.pageInput.blur(); });
   els.pageInput.addEventListener('focus', () => els.pageInput.select());
@@ -865,22 +706,6 @@ export function initReader() {
   });
   syncFlip();
 
-  // Chế độ đọc dạng chữ
-  tv = new TextView(els.textView, { onChange: onTextChange, onTap });
-  document.querySelectorAll('button[data-show]').forEach((b) => b.onclick = async () => {
-    if (!S.pdf || b.dataset.show === S.view) return;
-    closePanels();
-    if (b.dataset.show === 'text') await enterText(); else exitText();
-    syncViewUI();
-    saveProgress();
-  });
-  document.querySelectorAll('button[data-font]').forEach((b) => b.onclick = () => {
-    S.tset.ff = b.dataset.font; applyTextStyle();
-  });
-  document.querySelectorAll('button[data-lh]').forEach((b) => b.onclick = () => {
-    S.tset.lh = +b.dataset.lh; applyTextStyle();
-  });
-
   // Phím tắt khi dùng máy tính
   document.addEventListener('keydown', (e) => {
     if (!S.pdf || e.target.matches('input')) return;
@@ -898,7 +723,6 @@ export function initReader() {
   // Xoay màn hình / đổi cỡ cửa sổ: giữ trang đang đọc
   window.addEventListener('resize', debounce(() => {
     if (!S.pdf) return;
-    if (S.view === 'text') { setTvBars(); tv.relayout(S.tpara ?? 0); return; }
     const cur = S.current;
     computeScale();
     layoutPages();

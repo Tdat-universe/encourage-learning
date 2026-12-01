@@ -274,52 +274,6 @@ input { font: inherit; font-size: 16px; /* >=16px để iOS không tự phóng t
 #view-reader[data-mode="sepia"] .page { background: #f4ecd8; }
 #view-reader[data-mode="sepia"] .page canvas { filter: sepia(0.75) saturate(1.4) brightness(0.96) contrast(0.95); }
 
-/* ===== Chế độ đọc dạng chữ ===== */
-.text-view {
-  --tv-bg: #fbfaf7;
-  --tv-fg: #1f1f1f;
-  position: absolute;
-  inset: 0;
-  background: var(--tv-bg);
-  color: var(--tv-fg);
-}
-#view-reader[data-mode="dark"] .text-view { --tv-bg: #121212; --tv-fg: #d4d4d4; }
-#view-reader[data-mode="sepia"] .text-view { --tv-bg: #f4ecd8; --tv-fg: #43341f; }
-.tv-viewport {
-  position: absolute;
-  left: var(--safe-l);
-  right: var(--safe-r);
-  /* chừa chỗ cho thanh trên/dưới (JS đặt --tv-top / --tv-bot) */
-  top: calc(var(--tv-top, 56px) + 16px);
-  bottom: calc(var(--tv-bot, 96px) + 12px);
-  overflow: hidden;
-  contain: paint;        /* cắt gọn cả phần chữ tràn (các trang khác) để không đè lên nút */
-  touch-action: pan-y;
-  cursor: pointer;       /* iOS chỉ gửi "click" cho vùng được coi là bấm được */
-  -webkit-user-select: none;
-  user-select: none;     /* chạm giữ không bôi đen chữ, tránh kẹt thao tác */
-}
-.text-view { isolation: isolate; z-index: 0; }
-.tv-content {
-  margin: 0 20px;
-  font-family: "Times New Roman", "Noto Serif", serif; /* font có đủ chữ tiếng Việt (Georgia thiếu dấu kép) */
-  text-align: justify;
-  overflow-wrap: break-word;
-  /* Không dùng will-change / hyphens: auto – tốn GPU & CPU, làm máy nóng với sách dài */
-}
-.tv-content[data-font="sans"] { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
-.tv-paged .tv-content { column-fill: auto; }
-.tv-content p { margin: 0 0 0.55em; text-indent: 1.4em; }
-.tv-content h3 {
-  margin: 1.2em 0 0.6em;
-  font-size: 1.15em;
-  text-align: center;
-  break-after: avoid;
-  line-height: 1.35;
-}
-.tv-content h3:first-child { margin-top: 0; }
-.font-serif { font-family: "Times New Roman", serif; }
-
 /* ===== Hiệu ứng lật sách (tờ giấy xoay 3D quanh gáy bên trái) ===== */
 .flip-sheet.page {
   position: absolute;

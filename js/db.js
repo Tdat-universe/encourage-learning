@@ -4,7 +4,8 @@
 // - daily: thời gian đọc theo ngày { date: 'YYYY-MM-DD', ms, books: { [bookId]: ms } }
 
 const DB_NAME = 'khuyenhoc-pdf';
-const DB_VERSION = 2; // v2: thêm kho 'texts' (chữ đã tách cho chế độ đọc dạng chữ)
+// v2 từng thêm kho 'texts' cho chế độ đọc dạng chữ; v3 bỏ chế độ đó và xoá kho này để trả dung lượng
+const DB_VERSION = 3;
 let dbPromise = null;
 
 function openDB() {
@@ -16,7 +17,7 @@ function openDB() {
       if (!db.objectStoreNames.contains('books')) db.createObjectStore('books', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('daily')) db.createObjectStore('daily', { keyPath: 'date' });
-      if (!db.objectStoreNames.contains('texts')) db.createObjectStore('texts', { keyPath: 'id' });
+      if (db.objectStoreNames.contains('texts')) db.deleteObjectStore('texts');
     };
     req.onsuccess = () => {
       const db = req.result;
@@ -61,11 +62,7 @@ export const db = {
   getFile: async (id) => (await tx('files', 'readonly', (s) => s.get(id)))?.blob,
   putFile: (id, blob) => tx('files', 'readwrite', (s) => s.put({ id, blob })),
 
-  deleteBook: (id) => tx(['books', 'files', 'texts'], 'readwrite', (b, f, t) => { b.delete(id); f.delete(id); t.delete(id); }),
-
-  // Chữ đã tách sẵn của sách (chế độ đọc dạng chữ)
-  getText: (id) => tx('texts', 'readonly', (s) => s.get(id)),
-  putText: (rec) => tx('texts', 'readwrite', (s) => s.put(rec)),
+  deleteBook: (id) => tx(['books', 'files'], 'readwrite', (b, f) => { b.delete(id); f.delete(id); }),
 
   getAllDaily: () => tx('daily', 'readonly', (s) => s.getAll()),
   putDaily: (rec) => tx('daily', 'readwrite', (s) => s.put(rec)),
