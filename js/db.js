@@ -4,7 +4,7 @@
 // - daily: thời gian đọc theo ngày { date: 'YYYY-MM-DD', ms, books: { [bookId]: ms } }
 
 const DB_NAME = 'khuyenhoc-pdf';
-const DB_VERSION = 1;
+const DB_VERSION = 2; // v2: thêm kho 'texts' (chữ đã tách cho chế độ đọc dạng chữ)
 let dbPromise = null;
 
 function openDB() {
@@ -16,11 +16,14 @@ function openDB() {
       if (!db.objectStoreNames.contains('books')) db.createObjectStore('books', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('daily')) db.createObjectStore('daily', { keyPath: 'date' });
+      if (!db.objectStoreNames.contains('texts')) db.createObjectStore('texts', { keyPath: 'id' });
     };
     req.onsuccess = () => {
       const db = req.result;
       // Nếu Safari đóng kết nối bất ngờ thì lần sau mở lại
       db.onclose = () => { dbPromise = null; };
+      // Bản app mới (tab khác) cần nâng cấp cấu trúc DB: đóng kết nối cũ để không chặn nó
+      db.onversionchange = () => { db.close(); dbPromise = null; };
       resolve(db);
     };
     req.onerror = () => reject(req.error);
@@ -58,7 +61,11 @@ export const db = {
   getFile: async (id) => (await tx('files', 'readonly', (s) => s.get(id)))?.blob,
   putFile: (id, blob) => tx('files', 'readwrite', (s) => s.put({ id, blob })),
 
-  deleteBook: (id) => tx(['books', 'files'], 'readwrite', (b, f) => { b.delete(id); f.delete(id); }),
+  deleteBook: (id) => tx(['books', 'files', 'texts'], 'readwrite', (b, f, t) => { b.delete(id); f.delete(id); t.delete(id); }),
+
+  // Chữ đã tách sẵn của sách (chế độ đọc dạng chữ)
+  getText: (id) => tx('texts', 'readonly', (s) => s.get(id)),
+  putText: (rec) => tx('texts', 'readwrite', (s) => s.put(rec)),
 
   getAllDaily: () => tx('daily', 'readonly', (s) => s.getAll()),
   putDaily: (rec) => tx('daily', 'readwrite', (s) => s.put(rec)),

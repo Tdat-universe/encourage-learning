@@ -14,6 +14,7 @@ Không server, không backend, không tốn phí. Toàn bộ là file tĩnh, đ�
   - Gõ số trang để nhảy tới, kéo thanh trượt tiến độ
   - Màu trang: tự động / sáng / tối (đảo màu trang PDF) / sepia
   - Tìm chữ trong sách, gõ không dấu cũng được (gõ "sach" vẫn ra "sách")
+  - **Đọc dạng chữ** (nút Aa → Kiểu hiển thị): rút chữ khỏi PDF, dàn lại như sách điện tử; chỉnh cỡ chữ (nút − / ＋), kiểu chữ, giãn dòng – chữ to hơn thì số trang tự tăng. Không có ảnh/bảng; PDF scan hoặc dùng font cũ (VNI/TCVN3) không dùng được chế độ này.
   - Chỉ vẽ các trang gần màn hình, trang ở xa thì giải phóng canvas để tiết kiệm RAM
 - **Tự lưu tiến độ** cho từng sách (trang, zoom, cách đọc, màu trang) ngay khi lật trang, kể cả khi kill app. Mở lại app là vào thẳng sách đang đọc dở, đúng trang cũ.
 - **Thời gian đọc:** chỉ tính khi app đang hiện trên màn hình, không chạy nền và không có bộ đếm chạy liên tục.
@@ -36,7 +37,10 @@ js/library.js     Màn hình thư viện
 js/reader.js      Trình đọc (zoom, lật trang, tìm kiếm, render lười)
 js/stats.js       Màn hình thống kê
 js/backup.js      Xuất / nhập JSON
+js/textview.js    Chế độ đọc dạng chữ (tách chữ thành đoạn, tự chia trang)
+js/store.js       Kho sách (tải sách có sẵn về máy)
 js/util.js        Hàm dùng chung
+catalog/          Kho sách: catalog.json + file PDF (chỉ sách hết bản quyền)
 lib/pdfjs/        PDF.js 4.10.38 (bản legacy, hợp với Safari đời cũ) + files.json (danh sách font/cmaps để tải sẵn)
 icons/            Icon 192, 512, ios-icon-180 (icon Màn hình chính iPhone)
 ```
