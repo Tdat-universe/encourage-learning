@@ -84,6 +84,8 @@ export async function openReader(id) {
   S.current = Math.min(Math.max(1, p.page || 1), n);
   S.view = 'pdf'; // dựng PDF trước, chuyển sang dạng chữ (nếu lần trước dùng) ở cuối
   const wantText = p.view === 'text';
+  // Mở thẳng vào dạng chữ: ẩn khung PDF để không tốn công vẽ trang PDF
+  els.scroller.hidden = wantText;
   S.tset = { fs: p.tfs || 20, lh: p.tlh || 1.6, ff: p.tff || 'serif' };
   S.tpara = Number.isInteger(p.tpara) ? p.tpara : null;
 
@@ -686,6 +688,12 @@ async function enterText() {
     // Gần như không có chữ: PDF là ảnh scan
     toast('PDF này là ảnh chụp/scan, không có chữ để đọc dạng chữ');
     S.view = 'pdf';
+    if (els.scroller.hidden) { // đã ẩn khung PDF lúc mở sách → hiện lại
+      els.scroller.hidden = false;
+      computeScale();
+      layoutPages();
+      goTo(S.current);
+    }
     return;
   }
   S.paras = paras;
@@ -769,6 +777,7 @@ function syncViewUI() {
   document.querySelectorAll('button[data-show]').forEach((b) => b.classList.toggle('active', b.dataset.show === S.view));
   $('#text-settings').hidden = S.view !== 'text';
   $('#flip-setting').hidden = S.view === 'text';
+  $('#layout-setting').hidden = S.view === 'text'; // dạng chữ luôn lật trang
   els.view.classList.toggle('text-mode', S.view === 'text');
   updateZoomLabel();
 }

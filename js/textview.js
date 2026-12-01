@@ -113,6 +113,15 @@ export async function extractParagraphs(pdf, onProgress) {
 }
 
 // ---------- Màn hình đọc dạng chữ ----------
+// Để máy không nóng với sách dài: KHÔNG dàn trang cả cuốn một lúc.
+// Sách được chia thành các "phần" nhỏ (~1 chương, 10–15 trang). Chỉ phần đang đọc
+// nằm trên màn hình; lật quá trang cuối của phần thì nạp phần kế tiếp.
+// Số trang của các phần chưa đọc tới được ước lượng theo số chữ, và tự chỉnh lại
+// cho đúng khi đọc tới.
+
+const CHUNK_CHARS = 20000;    // độ dài tối đa một phần
+const CHUNK_MIN_CHARS = 6000; // gặp tiêu đề chương thì cắt phần, nếu phần đã đủ dài
+
 export class TextView {
   // root: #text-view; cb: { onChange(page, total, paraIndex), onTap() }
   constructor(root, cb) {
@@ -120,32 +129,40 @@ export class TextView {
     this.vp = root.querySelector('.tv-viewport');
     this.content = root.querySelector('.tv-content');
     this.cb = cb;
-    this.els = [];
-    this.layout = 'paged';
-    this.page = 1;
-    this.total = 1;
+    this.paras = [];
+    this.chunks = [];        // [{ start, end, chars }] – đoạn [start, end)
+    this.measured = new Map(); // phần -> số trang thật (theo cỡ chữ & màn hình hiện tại)
+    this.ci = -1;            // phần đang hiển thị
+    this.els = [];           // các phần tử đoạn văn của phần đang hiển thị
+    this.local = 1;          // trang trong phần
     this.step = 1;
     this.pad = 20;
+    root.classList.add('tv-paged');
     this.bindTouch();
-    this.vp.addEventListener('scroll', () => {
-      if (this.layout !== 'scroll' || this.raf) return;
-      this.raf = requestAnimationFrame(() => { this.raf = 0; this.updateFromScroll(); });
-    }, { passive: true });
   }
 
   setParas(paras) {
-    const frag = document.createDocumentFragment();
-    this.els = paras.map((pa, i) => {
-      const el = document.createElement(pa.h ? 'h3' : 'p');
-      el.textContent = pa.t;
-      el.dataset.i = i;
-      frag.append(el);
-      return el;
+    this.paras = paras;
+    // Chia phần: cắt ở tiêu đề chương nếu phần đã đủ dài, hoặc khi quá dài
+    this.chunks = [];
+    let start = 0, chars = 0;
+    paras.forEach((pa, i) => {
+      if (i > start && (chars >= CHUNK_CHARS || (pa.h && chars >= CHUNK_MIN_CHARS))) {
+        this.chunks.push({ start, end: i, chars });
+        start = i; chars = 0;
+      }
+      chars += pa.t.length + 40; // +40: mỗi đoạn tốn thêm khoảng trống
     });
-    this.content.replaceChildren(frag);
+    if (start < paras.length) this.chunks.push({ start, end: paras.length, chars });
+    this.measured.clear();
+    this.ci = -1;
   }
 
-  clear() { this.content.replaceChildren(); this.els = []; }
+  clear() {
+    this.content.replaceChildren();
+    this.els = []; this.paras = []; this.chunks = []; this.ci = -1;
+    this.measured.clear();
+  }
 
   setStyle({ fs, lh, ff }) {
     const s = this.content.style;
@@ -154,102 +171,134 @@ export class TextView {
     this.content.dataset.font = ff;
   }
 
-  setLayout(layout) {
-    this.layout = layout;
-    this.root.classList.toggle('tv-paged', layout === 'paged');
-    this.root.classList.toggle('tv-scroll', layout === 'scroll');
+  setLayout() { /* chế độ chữ luôn lật trang */ }
+
+  // ----- Ước lượng số trang -----
+  charsPerPage() {
+    let c = 0, p = 0;
+    for (const [i, n] of this.measured) { c += this.chunks[i].chars; p += n; }
+    return p ? c / p : 1200;
+  }
+  pagesOf(i) {
+    return this.measured.get(i) ?? Math.max(1, Math.round(this.chunks[i].chars / this.charsPerPage()));
+  }
+  offsetOf(ci) { // số trang trước phần ci
+    let s = 0;
+    for (let i = 0; i < ci; i++) s += this.pagesOf(i);
+    return s;
+  }
+  get total() { return this.offsetOf(this.chunks.length); }
+  get page() { return this.offsetOf(this.ci) + this.local; }
+  chunkOfPara(p) {
+    let lo = 0, hi = this.chunks.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (this.chunks[mid].start <= p) lo = mid; else hi = mid - 1; }
+    return lo;
+  }
+
+  // ----- Nạp một phần lên màn hình -----
+  sizeContent() {
+    const vp = this.vp, c = this.content, pad = this.pad;
+    const w = vp.clientWidth - pad * 2;
+    c.style.width = `${w}px`;
+    c.style.height = `${vp.clientHeight}px`;
+    c.style.columnWidth = `${w}px`;
+    c.style.columnGap = `${pad * 2}px`;
+    this.step = vp.clientWidth;
+  }
+
+  loadChunk(ci) {
+    if (ci === this.ci) return;
+    const { start, end } = this.chunks[ci];
+    const frag = document.createDocumentFragment();
+    this.els = [];
+    for (let i = start; i < end; i++) {
+      const pa = this.paras[i];
+      const el = document.createElement(pa.h ? 'h3' : 'p');
+      el.textContent = pa.t;
+      el.dataset.i = i;
+      frag.append(el);
+      this.els.push(el);
+    }
+    const c = this.content;
+    c.style.transition = 'none';
+    c.replaceChildren(frag);
+    this.ci = ci;
+    // Số trang thật của phần này = số cột
+    this.measured.set(ci, Math.max(1, Math.round((c.scrollWidth + this.pad * 2) / this.step)));
   }
 
   // Dàn trang lại (sau khi đổi cỡ chữ, xoay máy…) và giữ đoạn đang đọc
   relayout(keepPara = 0) {
-    const vp = this.vp, c = this.content, pad = this.pad;
-    c.style.transition = 'none';
-    if (this.layout === 'paged') {
-      const w = vp.clientWidth - pad * 2;
-      c.style.width = `${w}px`;
-      c.style.height = `${vp.clientHeight}px`;
-      c.style.columnWidth = `${w}px`;
-      c.style.columnGap = `${pad * 2}px`;
-      this.step = vp.clientWidth;
-      // Số trang = số cột
-      this.total = Math.max(1, Math.round((c.scrollWidth + pad * 2) / this.step));
-    } else {
-      c.style.width = c.style.height = c.style.columnWidth = c.style.columnGap = '';
-      c.style.transform = '';
-      this.total = Math.max(1, Math.ceil(c.scrollHeight / vp.clientHeight));
-    }
+    this.measured.clear();
+    this.ci = -1;
+    this.sizeContent();
     this.goToPara(keepPara);
   }
 
-  // Trang (1-based) chứa đầu đoạn i
-  pageOfPara(i) {
-    const el = this.els[i];
-    if (!el) return 1;
-    if (this.layout === 'paged') {
-      // Lấy vị trí dòng chữ đầu tiên thật sự (offsetLeft có thể trỏ về cuối cột trước
-      // khi đoạn bắt đầu ngay đầu cột mới)
-      const rect = [...el.getClientRects()].find((r) => r.height > 1 && r.width > 1);
-      if (!rect) return Math.floor((el.offsetLeft - this.pad + 2) / this.step) + 1;
-      const x = rect.left - this.content.getBoundingClientRect().left;
-      return Math.floor((x + 2) / this.step) + 1;
-    }
-    return Math.floor(el.offsetTop / this.vp.clientHeight) + 1;
+  // Trang trong phần (1-based) chứa đầu đoạn el
+  localPageOf(el) {
+    const rect = [...el.getClientRects()].find((r) => r.height > 1 && r.width > 1);
+    if (!rect) return Math.floor((el.offsetLeft - this.pad + 2) / this.step) + 1;
+    const x = rect.left - this.content.getBoundingClientRect().left;
+    return Math.floor((x + 2) / this.step) + 1;
   }
 
-  // Đoạn đang ở đầu trang hiện tại (tìm nhị phân)
+  // Đoạn đầu tiên có mặt trên trang hiện tại
   currentPara() {
-    if (!this.els.length) return 0;
-    let lo = 0, hi = this.els.length - 1;
-    if (this.layout === 'paged') {
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (this.pageOfPara(mid) <= this.page) lo = mid; else hi = mid - 1;
-      }
-      // lùi về đoạn đầu tiên có mặt trên trang này
-      while (lo > 0 && this.pageOfPara(lo - 1) === this.page) lo--;
-    } else {
-      const y = this.vp.scrollTop + 4;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (this.els[mid].offsetTop <= y) lo = mid; else hi = mid - 1;
-      }
+    const els = this.els;
+    if (!els.length) return 0;
+    let lo = 0, hi = els.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (this.localPageOf(els[mid]) <= this.local) lo = mid; else hi = mid - 1;
     }
-    return lo;
+    while (lo > 0 && this.localPageOf(els[lo - 1]) === this.local) lo--;
+    return +els[lo].dataset.i;
   }
 
-  goToPara(i) {
-    i = Math.max(0, Math.min(i, this.els.length - 1));
-    if (this.layout === 'paged') this.goToPage(this.pageOfPara(i), false, i);
-    else {
-      this.vp.scrollTop = Math.max(0, (this.els[i]?.offsetTop || 0) - 8);
-      this.updateFromScroll(true);
-    }
-  }
-
-  // para: đoạn đang đọc (nếu biết sẵn) – giữ nguyên để đổi cỡ chữ nhiều lần không bị trôi
-  goToPage(n, animate = false, para = null) {
-    n = Math.max(1, Math.min(Math.round(n) || 1, this.total));
-    if (this.layout === 'scroll') {
-      this.vp.scrollTop = (n - 1) * this.vp.clientHeight;
-      this.updateFromScroll(true);
-      return;
-    }
-    this.page = n;
+  // Hiện trang `local` của phần đang nạp. slideFrom: 1 = trượt vào từ phải, -1 = từ trái
+  show(local, { animate = false, slideFrom = 0, para = null } = {}) {
+    const pages = this.measured.get(this.ci) || 1;
+    this.local = Math.max(1, Math.min(local, pages));
     const c = this.content;
-    c.style.transition = animate ? 'transform 0.3s cubic-bezier(.25,.1,.25,1)' : 'none';
-    c.style.transform = `translateX(${-(n - 1) * this.step}px)`;
+    const x = -(this.local - 1) * this.step;
+    if (slideFrom) {
+      // Sang phần mới: đặt trang ngoài màn hình rồi trượt vào
+      c.style.transition = 'none';
+      c.style.transform = `translateX(${x + slideFrom * this.step}px)`;
+      void c.offsetWidth; // áp vị trí đầu trước khi chạy hiệu ứng
+    }
+    c.style.transition = animate || slideFrom ? 'transform 0.3s cubic-bezier(.25,.1,.25,1)' : 'none';
+    c.style.transform = `translateX(${x}px)`;
     this.cb.onChange(this.page, this.total, para ?? this.currentPara());
   }
 
-  next() { if (this.page < this.total) this.goToPage(this.page + 1, true); }
-  prev() { if (this.page > 1) this.goToPage(this.page - 1, true); }
+  goToPara(i) {
+    if (!this.chunks.length) return;
+    i = Math.max(0, Math.min(i, this.paras.length - 1));
+    this.loadChunk(this.chunkOfPara(i));
+    const el = this.els[i - this.chunks[this.ci].start];
+    this.show(el ? this.localPageOf(el) : 1, { para: i });
+  }
 
-  updateFromScroll(force) {
-    const p = Math.floor((this.vp.scrollTop + 4) / this.vp.clientHeight) + 1;
-    if (force || p !== this.page) {
-      this.page = Math.min(p, this.total);
-      this.cb.onChange(this.page, this.total, this.currentPara());
-    }
+  // Nhảy tới trang n (thanh trượt / ô số trang)
+  goToPage(n) {
+    if (!this.chunks.length) return;
+    n = Math.max(1, Math.round(n) || 1);
+    let ci = 0, off = 0;
+    while (ci < this.chunks.length - 1 && off + this.pagesOf(ci) < n) { off += this.pagesOf(ci); ci++; }
+    this.loadChunk(ci);
+    this.show(n - this.offsetOf(ci));
+  }
+
+  next() {
+    if (this.local < (this.measured.get(this.ci) || 1)) this.show(this.local + 1, { animate: true });
+    else if (this.ci < this.chunks.length - 1) { this.loadChunk(this.ci + 1); this.show(1, { slideFrom: 1 }); }
+  }
+
+  prev() {
+    if (this.local > 1) this.show(this.local - 1, { animate: true });
+    else if (this.ci > 0) { this.loadChunk(this.ci - 1); this.show(this.measured.get(this.ci), { slideFrom: -1 }); }
   }
 
   // Vuốt ngang để lật trang, chạm để ẩn/hiện thanh công cụ
@@ -261,7 +310,7 @@ export class TextView {
       sw = { x: t.clientX, y: t.clientY, t: Date.now() };
     }, { passive: true });
     this.vp.addEventListener('touchend', (e) => {
-      if (!sw || this.layout !== 'paged' || !e.changedTouches.length) { sw = null; return; }
+      if (!sw || !e.changedTouches.length) { sw = null; return; }
       const t = e.changedTouches[0];
       const dx = t.clientX - sw.x, dy = t.clientY - sw.y;
       const fast = Date.now() - sw.t < 300;

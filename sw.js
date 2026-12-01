@@ -1,6 +1,6 @@
 // Service worker: lưu toàn bộ file app vào bộ nhớ đệm để mở và đọc được khi không có mạng.
 // Khi sửa code, tăng VERSION để máy người dùng tải bản mới.
-const VERSION = 'v7';
+const VERSION = 'v8';
 const CACHE = `khuyenhoc-${VERSION}`;
 // PDF.js để bộ đệm riêng, không đổi khi cập nhật app (khỏi tải lại ~4 MB mỗi lần)
 const PDFJS_VERSION = '4.10.38';
