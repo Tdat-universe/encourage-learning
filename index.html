@@ -37,10 +37,17 @@
       <div id="empty-library" class="empty" hidden>
         <div class="empty-icon">📚</div>
         <p>Chưa có sách nào.</p>
-        <p class="muted">Bấm <b>Thêm PDF</b> để chọn file từ máy (ứng dụng Tệp, iCloud Drive…).<br>
+        <p class="muted">Bấm <b>Thêm PDF</b> để chọn file từ máy (ứng dụng Tệp, iCloud Drive…), hoặc tải sách có sẵn trong <b>Kho sách</b> bên dưới.<br>
           Sách được lưu ngay trên máy, đọc được cả khi không có mạng.</p>
       </div>
       <ul id="book-list" class="book-list"></ul>
+
+      <!-- Kho sách có sẵn: bấm Tải về để lưu vào máy -->
+      <section id="store" hidden>
+        <h2>Kho sách</h2>
+        <p class="muted small">Bấm <b>Tải về</b> để lưu sách vào máy. Sau đó đọc được cả khi không có mạng.</p>
+        <ul id="store-list" class="book-list"></ul>
+      </section>
     </main>
     <div class="fab-wrap">
       <button id="btn-add" class="fab">＋ Thêm PDF</button>

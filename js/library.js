@@ -50,7 +50,7 @@ export async function renderLibrary() {
           if (!confirm(`Xoá "${b.name}" khỏi máy?\n(Thống kê thời gian đọc vẫn được giữ)`)) return;
           await db.deleteBook(b.id);
           try { localStorage.removeItem(`pos:${b.id}`); } catch { /* bỏ qua */ }
-          renderLibrary();
+          window.dispatchEvent(new Event('library-changed')); // vẽ lại cả thư viện lẫn kho sách
         },
       }, '🗑'),
     );
@@ -77,20 +77,7 @@ export async function addFiles(files) {
     try {
       // Chép sang Blob mới: Safari lưu File vào IndexedDB đôi khi lỗi
       const blob = new Blob([await file.arrayBuffer()], { type: 'application/pdf' });
-      const pdf = await openPdf(blob);
-      let cover = null;
-      try { cover = await makeCover(pdf); } catch { /* không có bìa cũng được */ }
-      const pageCount = pdf.numPages;
-      await pdf.destroy();
-
-      // Nếu là sách đã nhập từ bản sao lưu (thiếu file) thì gắn file vào, giữ tiến độ cũ
-      const id = same ? same.id : uid();
-      await db.putFile(id, blob);
-      await db.putBook({
-        ...(same || { id, addedAt: Date.now(), totalMs: 0, lastReadAt: 0,
-          progress: { page: 1, zoom: 1, mode: 'auto', layout: 'scroll' } }),
-        name, size: file.size, pageCount, cover, missingFile: false,
-      });
+      await savePdf(blob, { name, size: file.size, existing: same });
       toast(`Đã thêm "${name}" (${fmtSize(file.size)})`);
     } catch (e) {
       console.error(e);
@@ -99,4 +86,24 @@ export async function addFiles(files) {
     }
   }
   renderLibrary();
+}
+
+// Lưu một PDF vào máy (dùng chung cho "Thêm PDF" và "Kho sách")
+//   existing: sách đã có (vd. nhập từ bản sao lưu, thiếu file) → gắn file vào, giữ tiến độ cũ
+export async function savePdf(blob, { name, size, existing = null, extra = {} }) {
+  const pdf = await openPdf(blob);
+  let cover = null;
+  try { cover = await makeCover(pdf); } catch { /* không có bìa cũng được */ }
+  const pageCount = pdf.numPages;
+  await pdf.destroy();
+
+  const id = existing ? existing.id : uid();
+  await db.putFile(id, blob);
+  await db.putBook({
+    ...(existing || { id, addedAt: Date.now(), totalMs: 0, lastReadAt: 0,
+      progress: { page: 1, zoom: 1, mode: 'auto', layout: 'paged' } }),
+    ...extra,
+    name, size, pageCount, cover, missingFile: false,
+  });
+  return id;
 }

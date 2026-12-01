@@ -16,7 +16,7 @@ const S = {
   rendered: new Map(),// trang đang có canvas: i -> {scale, token, task, canvas}
   visible: new Set(), // trang đang nằm trong vùng IntersectionObserver
   io: null,
-  scale: 1, zoom: 1, layout: 'scroll', mode: 'auto', current: 1,
+  scale: 1, zoom: 1, layout: 'paged', layoutChosen: false, mode: 'auto', current: 1,
   textCache: new Map(), hlQuery: '', searchRun: 0,
 };
 
@@ -68,7 +68,9 @@ export async function openReader(id) {
 
   const p = readBackupPos(book) || book.progress || {};
   S.zoom = p.zoom || 1;
-  S.layout = p.layout || 'scroll';
+  // Mặc định là lật trang; chỉ giữ cuộn dọc nếu người dùng đã tự chọn cho sách này
+  S.layoutChosen = !!p.layoutChosen;
+  S.layout = S.layoutChosen && p.layout ? p.layout : 'paged';
   S.mode = p.mode || 'auto';
   S.current = Math.min(Math.max(1, p.page || 1), n);
 
@@ -127,7 +129,7 @@ export async function closeReader() {
 const posKey = (id) => `pos:${id}`;
 
 function currentProgress() {
-  return { page: S.current, zoom: S.zoom, mode: S.mode, layout: S.layout };
+  return { page: S.current, zoom: S.zoom, mode: S.mode, layout: S.layout, layoutChosen: S.layoutChosen };
 }
 
 function backupPos() {
@@ -677,6 +679,7 @@ export function initReader() {
 
   document.querySelectorAll('[data-layout]').forEach((b) => b.onclick = () => {
     S.layout = b.dataset.layout;
+    S.layoutChosen = true; // người dùng tự chọn: lần sau mở sách này giữ nguyên
     applyLayout();
     saveProgress();
   });

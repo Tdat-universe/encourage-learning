@@ -1,6 +1,6 @@
 // Service worker: lưu toàn bộ file app vào bộ nhớ đệm để mở và đọc được khi không có mạng.
 // Khi sửa code, tăng VERSION để máy người dùng tải bản mới.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = `khuyenhoc-${VERSION}`;
 // PDF.js để bộ đệm riêng, không đổi khi cập nhật app (khỏi tải lại ~4 MB mỗi lần)
 const PDFJS_VERSION = '4.10.38';
@@ -21,6 +21,7 @@ const APP_FILES = [
   './js/reader.js',
   './js/stats.js',
   './js/backup.js',
+  './js/store.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/ios-icon-180.png',
@@ -76,6 +77,18 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+
+  // Kho sách: file PDF tải thẳng từ mạng (app tự lưu vào IndexedDB, không lưu trùng ở đây)
+  if (url.pathname.includes('/catalog/') && url.pathname.endsWith('.pdf')) return;
+
+  // Danh sách kho sách: ưu tiên mạng để thấy sách mới, mất mạng thì dùng bản đã lưu
+  if (url.pathname.endsWith('/catalog/catalog.json')) {
+    e.respondWith(fetch(req).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      return res;
+    }).catch(() => caches.match(req)));
+    return;
+  }
 
   if (req.mode === 'navigate') {
     // Mở app: dùng index.html trong bộ đệm (kể cả khi URL có #/read/...)

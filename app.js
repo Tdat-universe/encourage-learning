@@ -3,6 +3,7 @@
 //   #/read/<id>   đọc sách
 //   #/stats       thống kê
 import { renderLibrary, addFiles } from './js/library.js';
+import { renderStore } from './js/store.js';
 import { initReader, openReader, closeReader, lastOpenBook } from './js/reader.js';
 import { renderStats } from './js/stats.js';
 import { exportData, importData } from './js/backup.js';
@@ -24,7 +25,7 @@ async function route() {
   }
   await closeReader();
   if (hash === '#/stats') { show('stats'); renderStats(); }
-  else { show('library'); renderLibrary(); }
+  else { show('library'); refreshLibrary(); }
 }
 
 // --- Thư viện ---
@@ -79,3 +80,10 @@ const updateNet = () => { netChip.hidden = navigator.onLine; };
 window.addEventListener('online', updateNet);
 window.addEventListener('offline', () => { updateNet(); toast('Đang offline – vẫn đọc được sách đã thêm'); });
 updateNet();
+
+// Vẽ lại thư viện + kho sách (gọi lại sau khi tải xong một cuốn trong kho)
+function refreshLibrary() {
+  renderLibrary();
+  renderStore(refreshLibrary);
+}
+window.addEventListener('library-changed', refreshLibrary);
